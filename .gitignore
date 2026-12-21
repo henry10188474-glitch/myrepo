@@ -1,0 +1,12 @@
+# 金鑰和密碼不要上傳
+.env
+*.pem
+*.key
+credentials
+
+# 伺服器的世界存檔不要放進 repo
+data/
+
+# 系統產生的檔案
+.DS_Store
+Thumbs.db
