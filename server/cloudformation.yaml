@@ -1,0 +1,141 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Luanti server on EC2 with Docker, no key pair needed (Sydney ap-southeast-2 only)
+
+Parameters:
+  PlayerCidr:
+    Type: String
+    Default: 0.0.0.0/0
+    Description: Who may join the game on UDP 30000 (0.0.0.0/0 = everyone)
+    AllowedPattern: ^([0-9]{1,3}\.){3}[0-9]{1,3}/([0-9]|[1-2][0-9]|3[0-2])$
+  InstanceType:
+    Type: String
+    Default: t3.micro
+    AllowedValues: [t3.micro, t3.small, t3.medium]
+  DataVolumeGiB:
+    Type: Number
+    Default: 20
+    MinValue: 10
+    MaxValue: 100
+    Description: Size of the encrypted gp3 volume that holds the world
+  UbuntuAmi:
+    Type: AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>
+    Default: /aws/service/canonical/ubuntu/server/24.04/stable/current/amd64/hvm/ebs-gp3/ami-id
+    Description: Leave as is (Ubuntu 24.04)
+
+Rules:
+  SydneyOnly:
+    Assertions:
+      - Assert: !Equals [!Ref AWS::Region, ap-southeast-2]
+        AssertDescription: This template is for the Sydney Region (ap-southeast-2)
+
+Resources:
+  # No VPC given: uses the default VPC of the Region
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Luanti game port and browser-based admin
+      SecurityGroupIngress:
+        - { IpProtocol: udp, FromPort: 30000, ToPort: 30000, CidrIp: !Ref PlayerCidr, Description: Luanti players }
+      Tags:
+        - { Key: Name, Value: luanti-sg }
+
+  Server:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref UbuntuAmi
+      InstanceType: !Ref InstanceType
+      SecurityGroupIds: [!GetAtt SecurityGroup.GroupId]
+      PropagateTagsToVolumeOnCreation: true
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs: { VolumeSize: 10, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true }
+        # World data. Kept when the server is deleted; delete it by hand when done
+        - DeviceName: /dev/sdf
+          Ebs: { VolumeSize: !Ref DataVolumeGiB, VolumeType: gp3, Encrypted: true, DeleteOnTermination: false }
+      Tags:
+        - { Key: Name, Value: luanti-server }
+      UserData:
+        Fn::Base64: |
+          #!/bin/bash
+          # Log: /var/log/luanti-setup.log
+          exec > >(tee -a /var/log/luanti-setup.log /dev/console) 2>&1
+          set -euxo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+
+          # 2 GB swap as a buffer for small instances
+          if [ ! -f /swapfile ]; then
+            fallocate -l 2G /swapfile
+            chmod 600 /swapfile
+            mkswap /swapfile
+            swapon /swapfile
+            echo "/swapfile none swap sw 0 0" >> /etc/fstab
+          fi
+
+          # Find the data disk (the one that is not the system disk)
+          ROOT_DISK=$(lsblk -no PKNAME "$(findmnt -no SOURCE /)" | head -n1)
+          DATA_DISK=""
+          for _ in $(seq 60); do
+            DATA_DISK=$(lsblk -dno NAME,TYPE | awk -v r="$ROOT_DISK" '$2=="disk" && $1!=r && !f {print $1; f=1}')
+            if [ -n "$DATA_DISK" ]; then break; fi
+            sleep 2
+          done
+          if [ -z "$DATA_DISK" ]; then echo "ERROR: data disk not found"; exit 1; fi
+
+          # Format only a brand new, empty disk
+          if [ -z "$(lsblk -no FSTYPE "/dev/$DATA_DISK" | tr -d '[:space:]')" ] && ! blkid -p "/dev/$DATA_DISK"; then
+            mkfs.ext4 -L luanti-data "/dev/$DATA_DISK"
+          fi
+          DATA_UUID=$(blkid -s UUID -o value "/dev/$DATA_DISK")
+          mkdir -p /data
+          grep -q "$DATA_UUID" /etc/fstab || echo "UUID=$DATA_UUID /data ext4 defaults,nofail 0 2" >> /etc/fstab
+          systemctl daemon-reload
+          mountpoint -q /data || mount /data
+          mkdir -p /data/luanti
+          chown 1000:1000 /data/luanti
+
+          # Do not start Docker unless the data disk is mounted
+          mkdir -p /etc/systemd/system/docker.service.d
+          printf '[Unit]\nRequiresMountsFor=/data\n' > /etc/systemd/system/docker.service.d/data.conf
+
+          apt-get update
+          apt-get install -y docker.io docker-compose-v2 git ec2-instance-connect
+          systemctl enable --now docker
+
+          # Write the compose file here (no GitHub needed, works even if the repo is private)
+          mkdir -p /opt/luanti
+          cat > /opt/luanti/docker-compose.yml <<'EOF'
+          services:
+            luanti:
+              image: lscr.io/linuxserver/luanti:5.18.1
+              container_name: luanti
+              environment:
+                - PUID=1000
+                - PGID=1000
+                - TZ=Asia/Taipei
+                - "CLI_ARGS=--gameid devtest"
+              volumes:
+                - /data/luanti:/config/.minetest
+              ports:
+                - "30000:30000/udp"
+              restart: unless-stopped
+          EOF
+          cd /opt/luanti
+          docker compose up -d
+          docker compose ps
+          echo "LUANTI SETUP DONE"
+
+  FixedIp:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      InstanceId: !Ref Server
+      Tags:
+        - { Key: Name, Value: luanti-ip }
+
+Outputs:
+  GameAddress:
+    Description: Address to type in the Luanti client (port 30000)
+    Value: !Ref FixedIp
+  AdminPage:
+    Description: Open this, choose Session Manager, then Connect
+    Value: !Sub https://${AWS::Region}.console.aws.amazon.com/ec2/home?region=${AWS::Region}#ConnectToInstance:instanceId=${Server}
