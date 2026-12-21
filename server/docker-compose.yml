@@ -1,7 +1,7 @@
 services:
   luanti:
-    # 版本號要換成老師指定的那一版，客戶端也要用同一版
-    image: lscr.io/linuxserver/luanti:5.15.1
+    # 老師指定 5.18.1，客戶端也要用同一版
+    image: lscr.io/linuxserver/luanti:5.18.1
     container_name: luanti
     environment:
       - PUID=1000
