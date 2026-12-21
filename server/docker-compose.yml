@@ -1,0 +1,17 @@
+services:
+  luanti:
+    # 版本號要換成老師指定的那一版，客戶端也要用同一版
+    image: lscr.io/linuxserver/luanti:5.15.1
+    container_name: luanti
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Asia/Taipei
+      # 遊戲種類照老師指定的填，devtest 只是官方範例
+      - "CLI_ARGS=--gameid devtest"
+    volumes:
+      # 世界存檔放在主機的 /data/luanti，這個資料夾要在 gp3 加密的 EBS 上
+      - /data/luanti:/config/.minetest
+    ports:
+      - "30000:30000/udp"
+    restart: unless-stopped
