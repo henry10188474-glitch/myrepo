@@ -3,6 +3,6 @@
   "detail-type": ["EC2 Instance State-change Notification"],
   "detail": {
     "state": ["stopping", "stopped", "shutting-down", "terminated"],
-    "instance-id": ["請換成你們的執行個體 ID，例如 i-0123456789abcdef0"]
+    "instance-id": ["i-0fab2a79f150bfade"]
   }
 }

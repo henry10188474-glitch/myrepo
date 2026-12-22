@@ -9,6 +9,22 @@ R5 監控工程師（任務 T12～T15）與 R6 紀錄稽核工程師放的東西
 | `install-agent.sh` | 在主機上一次裝好並啟動 agent |
 | `check.sh` | 檢查指標來源是否都正常 |
 | `ec2-stopped-event-pattern.json` | T14 停機通知用的 EventBridge 事件模式 |
+| `dashboard-luanti-ops.json` | 儀表板 `luanti-ops` 的原始碼（CloudWatch → 儀表板 → 動作 → 檢視/編輯來源，可直接貼回） |
+| `create-alarms.sh` | 重建 T14 心跳告警、T15 記憶體告警（在 CloudShell 執行） |
+
+## 目前狀態（12/22 建置完成）
+
+主機：luanti-server `i-0fab2a79f150bfade`，Ubuntu 24.04，雪梨 ap-southeast-2。以下資源都貼了標籤 `Project = luanti-warmup`、`Team = Token_running_Out`。
+
+| 任務 | 狀態 | 建好的東西 |
+|---|---|---|
+| T12 | ✅ | CloudWatch agent 已在主機執行；CloudWatch 有 `CWAgent`（mem_used_percent、disk_used_percent）和 `Luanti`（minetest_core_player_number、minetest_core_server_uptime）兩個命名空間 |
+| T13 | ✅（第 5 張待 R6） | 儀表板 `luanti-ops`：在線人數、CPU、記憶體、硬碟；「玩家加入次數」等 R6 的篩選器 |
+| T14 | ✅ | SNS 主題 `luanti-alarms`；告警 `luanti-heartbeat`（遺失資料視為異常，ALARM 和 OK 都寄信）；EventBridge 規則 `luanti-ec2-stopped` |
+| T15 | ✅ | 告警 `luanti-mem-high`（> 80%，ALARM 和 OK 都寄信） |
+| Day 2 | ⏳ | 受控測試：停啟主機驗 T14、調低門檻驗 T15，記錄時間與截圖 |
+
+要收告警信的組員，請把 Email 給 R5 加進 `luanti-alarms`，並記得點確認信。
 
 ## 已經查證過的事實（Luanti 5.15.1、linuxserver 映像檔）
 
@@ -35,7 +51,7 @@ R5 監控工程師（任務 T12～T15）與 R6 紀錄稽核工程師放的東西
    prometheus_listener_address = 0.0.0.0:30001
    ```
 
-2. `server/docker-compose.yml` 的 `ports` 多加一行（只綁本機，玩家連不到，安全群組也不用開）：
+2. docker-compose 的 `ports` 多加一行（只綁本機，玩家連不到，安全群組不用開）。主機上的 `/opt/luanti/docker-compose.yml`、repo 的 `server/docker-compose.yml`、`server/cloudformation.yaml` 三處都要改：
 
    ```yaml
    ports:
@@ -43,7 +59,7 @@ R5 監控工程師（任務 T12～T15）與 R6 紀錄稽核工程師放的東西
      - "127.0.0.1:30001:30001/tcp"
    ```
 
-改完執行 `docker compose up -d`。
+改完在主機的 `/opt/luanti` 執行 `sudo docker compose up -d`。
 
 ## 步驟
 
@@ -53,9 +69,9 @@ R5 監控工程師（任務 T12～T15）與 R6 紀錄稽核工程師放的東西
 3. 每個人都要去信箱點 **Confirm subscription**。沒點的人收不到告警。
 
 ### T12 收指標
-1. 用 Session Manager 登入主機，clone repo，然後：
+1. 用 Session Manager 登入主機（EC2 → 連線 → Session Manager）。主機是 Ubuntu 24.04，repo 是私人的，主機上不能直接 clone，所以把 `cloudwatch-agent.json`、`prometheus.yaml`、`install-agent.sh`、`check.sh` 四個檔的內容貼到主機的 `~/monitoring/`，然後：
    ```bash
-   cd myrepo/monitoring
+   cd ~/monitoring
    sudo bash install-agent.sh
    bash check.sh
    ```
@@ -83,6 +99,9 @@ CloudWatch → 儀表板 → 建立，名稱 `luanti-ops`，加 5 個折線圖�
 機器一停就沒有指標進來，一般告警只會停在「資料不足」，不會響。所以分兩層做：
 
 **主要：服務心跳告警（會 ALARM，也會回到 OK）**
+
+> 已用 `create-alarms.sh` 建好。以下是在主控台手動建立的對應設定，供參考。
+
 1. CloudWatch → 建立警示，指標選 Luanti → `minetest_core_server_uptime`。
    這個指標只有 Luanti 正常運作時才有資料，所以主機停機、容器掛掉都抓得到。
 2. 統計：樣本數（SampleCount），期間 1 分鐘，條件 `< 1`，3 個資料點中有 2 個符合就觸發。
@@ -92,7 +111,7 @@ CloudWatch → 儀表板 → 建立，名稱 `luanti-ops`，加 5 個折線圖�
 
 **輔助：停機當下馬上通知**
 1. EventBridge → 規則 → 建立規則，名稱 `luanti-ec2-stopped`。
-2. 事件模式選「自訂模式（JSON 編輯器）」，貼上 `ec2-stopped-event-pattern.json` 的內容，換成你們的執行個體 ID。
+2. 事件模式選「自訂模式（JSON 編輯器）」，貼上 `ec2-stopped-event-pattern.json` 的內容。
 3. 目標選 SNS 主題 `luanti-alarms`。
 
 驗收：在核准的時間窗口跟 R2 停啟一次。告警要依序 ALARM → 全組收到信 → 開機後回到 OK，記下每一步的時間。
@@ -108,7 +127,7 @@ CloudWatch → 建立警示：
 1. **暫時調低門檻**：例如先改成 > 20，讓它響一次，收到信後改回 80。門檻改過、什麼時候改回來都要記錄。
 2. **真的灌記憶體**：要先經老師同意，而且只能在自己組的主機上跑，3 分鐘後會自動停止：
    ```bash
-   sudo dnf install -y stress-ng
+   sudo apt-get install -y stress-ng
    stress-ng --vm 1 --vm-bytes 85% -t 180
    ```
 
