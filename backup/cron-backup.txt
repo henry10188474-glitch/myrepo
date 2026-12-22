@@ -1,0 +1,4 @@
+# Root crontab example (sudo crontab -e); host timezone Etc/UTC.
+# Replace REPLACE_WITH_BACKUP_BUCKET with the private bucket name before installation.
+# Do not add a second R4 job if the existing job is already configured.
+0 20 * * * BACKUP_BUCKET=REPLACE_WITH_BACKUP_BUCKET /usr/local/sbin/luanti-r4-backup.sh >> /var/log/luanti-r4-backup.log 2>&1

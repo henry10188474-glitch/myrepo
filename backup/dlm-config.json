@@ -1,0 +1,13 @@
+{
+  "PolicyType": "EBS_SNAPSHOT_MANAGEMENT",
+  "ResourceTypes": ["VOLUME"],
+  "TargetTags": [{"Key": "Backup", "Value": "luanti-data-r4"}],
+  "Schedules": [
+    {
+      "Name": "DailySnapshot",
+      "CopyTags": true,
+      "CreateRule": {"Interval": 24, "IntervalUnit": "HOURS", "Times": ["21:00"]},
+      "RetainRule": {"Count": 3}
+    }
+  ]
+}

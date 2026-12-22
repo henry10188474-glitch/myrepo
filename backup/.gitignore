@@ -1,0 +1,12 @@
+# Never commit actual backup databases, archive files, generated media or credentials.
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.tar.gz
+*.log
+media/
+worlds/
+backups/
+__pycache__/
+.aws/
