@@ -117,10 +117,18 @@ Resources:
                 - /data/luanti:/config/.minetest
               ports:
                 - "30000:30000/udp"
+                - "127.0.0.1:30001:30001"
               restart: unless-stopped
           EOF
           cd /opt/luanti
           docker compose up -d
+          # Turn on Prometheus metrics (player count for CloudWatch, port 30001 only on this host)
+          CONF=/data/luanti/main-config/minetest.conf
+          for _ in $(seq 60); do [ -f "$CONF" ] && break; sleep 2; done
+          if [ -f "$CONF" ]; then
+            sed -i 's|^#* *prometheus_listener_address.*|prometheus_listener_address = 0.0.0.0:30001|' "$CONF"
+            docker compose restart
+          fi
           docker compose ps
           echo "LUANTI SETUP DONE"
 
