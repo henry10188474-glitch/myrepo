@@ -14,4 +14,6 @@ services:
       - /data/luanti:/config/.minetest
     ports:
       - "30000:30000/udp"
+      # 給 CloudWatch 抓 Prometheus 指標用，只有主機自己連得到
+      - "127.0.0.1:30001:30001"
     restart: unless-stopped
