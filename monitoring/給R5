@@ -1,0 +1,24 @@
+玩家加入次數的指標好了,可以放進儀表板第 5 格:
+
+命名空間:Luanti
+指標名稱:PlayerJoins
+沒有維度(不要像在線人數那樣加 job = luanti)
+統計:總和(Sum),期間 1 分鐘
+來源:/luanti/server 的篩選器 player-joins,條件 "joins game"
+
+儀表板 JSON 裡最後那個寫「等 R6 建好 Logs 篩選器」的 text 區塊,可以整段換成:
+
+json
+{"type": "metric", "x": 0, "y": 12, "width": 24, "height": 6,
+ "properties": {"view": "timeSeries", "stacked": false, "region": "ap-southeast-2", "period": 60, "stat": "Sum",
+   "title": "玩家加入次數｜Luanti｜每 1 分鐘",
+   "metrics": [["Luanti", "PlayerJoins", {"label": "加入次數"}]],
+   "yAxis": {"left": {"min": 0}}}}
+
+改完記得同步 repo 的 monitoring/dashboard-luanti-ops.json。
+
+R5 收到後會怎麼做(給你參考,不是你做)
+CloudWatch → 儀表板 → luanti-ops → 右上角「動作 → 檢視/編輯來源」。
+找到最後一個 "type": "text" 的區塊,整段換成上面的 JSON。注意前一個區塊結尾要有逗號,最後一個區塊後面不要有逗號。
+按「更新」→ 儀表板右上角「儲存」。
+把同樣的修改存進 monitoring/dashboard-luanti-ops.json。
